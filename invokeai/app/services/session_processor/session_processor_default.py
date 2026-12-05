@@ -2,6 +2,7 @@ import copy
 import gc
 import time
 import traceback
+import winsound
 from contextlib import contextmanager, nullcontext, suppress
 from threading import BoundedSemaphore, Thread
 from threading import Event as ThreadEvent
@@ -1566,6 +1567,18 @@ class DefaultSessionProcessor(SessionProcessorBase):
                         GENERATION_DEVICE_POOL.release_session(worker.device)
                     self._release_vram_after_session(worker, run_returned=True)
                     self._warn_if_vram_paged(worker)
+
+                    if not stop_event.is_set() and not worker.cancel_event.is_set():
+                        try:
+                            queue_id = worker.queue_item.queue_id if worker.queue_item is not None else "default"
+                            status = self._invoker.services.session_queue.get_queue_status(queue_id=queue_id)
+                            if status.pending == 0 and status.in_progress == 0:
+                                def _play_done_chime() -> None:
+                                    winsound.MessageBeep(winsound.MB_ICONASTERISK)
+
+                                Thread(target=_play_done_chime, daemon=True).start()
+                        except Exception as chime_err:
+                            self._invoker.services.logger.warning(f"Audio cue failed: {chime_err}")
 
                 except Exception as e:
                     error_type = e.__class__.__name__
